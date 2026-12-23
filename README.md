@@ -5,8 +5,8 @@
 <h1 align="center">Soulshale Tablist</h1>
 
 <p align="center">
-  <b>Live server numbers in the tab list.</b><br>
-  A native Soulshale plugin that shows RAM, CPU and tick time in every player's tab-list footer.
+  <b>See how your server is doing in the player list.</b><br>
+  A Soulshale plugin that shows memory, CPU and tick times below the list.
 </p>
 
 <p align="center">
@@ -23,63 +23,46 @@
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#configuration">Configuration</a> ·
-  <a href="#building-from-source">Building</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#what-it-shows">What it shows</a> ·
+  <a href="#settings">Settings</a> ·
   <a href="https://github.com/hthoene/soulshale-tablist/releases">Downloads</a>
 </p>
 
-For server owners who want to see at a glance how their server is doing. Every player's tab list
-(the player list shown while Tab is held) gets a footer like this:
+Hold Tab, and every player sees a line like this below the player list:
 
 > RAM 812 / 1536 MiB · CPU 0.4 / 1.5 cores
 
-## Features
+## Install
 
-- **RAM**: on Linux in its own control group (a systemd service, a Docker container), the group's
-  memory in use without inactive file cache, against its limit (`memory.max`); otherwise the
-  server process's resident memory.
-- **CPU**: the cores used on average since the last update, against the control group's CPU quota
-  (`cpu.max`), else the machine's cores.
-- **MSPT** (off by default): the average milliseconds per tick over the last 100 ticks.
-- **Never empty:** RAM and CPU are read on Linux only; elsewhere, or with both turned off, the
-  footer shows the tick time.
-- **Optional header** above the list, with markup (`<gold>`, `<bold>`, ...).
-- **No work per tick:** it updates on a timer and sends the latest numbers to every player who
-  joins. Sleep-safe: the server may sleep with it loaded while nobody is online.
+Players need nothing.
 
-## Installation
+1. Download the `.soul` file from the [releases](https://github.com/hthoene/soulshale-tablist/releases). **Take the
+   release with the same version as your server**; `/soulshale version` shows it. One file works on Linux,
+   Windows and macOS (64-bit).
+2. Put it into the `plugins/` folder of your server and restart the server.
 
-1. Download `soulshale-<version>-mc<minecraft>-tablist.soul` from the
-   [releases](https://github.com/hthoene/soulshale-tablist/releases) whose version matches your
-   Soulshale server (tag `v<version>+mc<minecraft>`). One package holds the plugin for Linux
-   (x86_64, arm64), Windows (x86_64) and macOS (arm64, x86_64).
-   Releases start with Beta.35; through Beta.34 the package is in the
-   [server release](https://github.com/hthoene/soulshale/releases).
-2. Put it into the server's `plugins/` folder and restart the server. The first numbers appear
-   5 seconds after the start, then every `interval` seconds.
+**It works when** you see the line in the player list. The first numbers come 5 seconds after the start,
+then new ones every 10 seconds.
 
-Plugins need `plugins.enabled` (on by default). On Linux the server starts `soulshale-gnu` for
-them, which the server's release archive holds.
+## What it shows
 
-### Verify a download
+| Value | Meaning |
+|---|---|
+| **RAM** | Memory in use. In a container or a service with a limit, it also shows the limit. |
+| **CPU** | Processor cores used since the last update, and how many the server may use |
+| **MSPT** (off by default) | Milliseconds for one step of the game. Below 50 the server keeps up. |
 
-Each release has `SHA256SUMS`, a keyless Sigstore signature of it and a build provenance
-attestation:
+RAM and CPU are shown on Linux only. On Windows and macOS you see the tick time instead.
 
-```sh
-sha256sum -c SHA256SUMS
-cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/hthoene/soulshale-tablist/.github/workflows/release.yml@refs/heads/main \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify soulshale-*-tablist.soul --repo hthoene/soulshale-tablist
-```
+You can add a line above the list with `header`. The plugin has no commands.
 
-## Configuration
+## Settings
 
-`plugins/soulshale-tablist/config.toml` is written with every key and its explanation on the
-first start. Changes take effect after a restart.
+The first start writes `plugins/soulshale-tablist/config.toml`, where every setting is explained. Change what you
+need and restart the server. 
+<details>
+<summary>All settings</summary>
 
 | Key | Default | What |
 |---|---|---|
@@ -89,11 +72,32 @@ first start. Changes take effect after a restart.
 | `mspt` | `false` | Show the average tick time. |
 | `header` | empty | Header above the list, with markup; empty = none. |
 
-Details: [tab-list guide](https://github.com/hthoene/soulshale/blob/dev/docs/tablist.md).
+</details>
 
-The plugin has no commands.
+## More
 
-## Building from source
+- [Guide: server numbers in the player list](https://docs.soulshale.org/guides/tab-list-numbers)
+- [Technical reference](https://github.com/hthoene/soulshale/blob/main/docs/tablist.md)
+- Questions: [Discord](https://discord.soulshale.org)
+- Problems: [issues](https://github.com/hthoene/soulshale-tablist/issues)
+
+<details>
+<summary>Check a download</summary>
+
+Each release has the checksums `SHA256SUMS`, a Sigstore signature of them and a build provenance attestation:
+
+```sh
+sha256sum -c SHA256SUMS
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/hthoene/soulshale-tablist/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+gh attestation verify soulshale-*-tablist.soul --repo hthoene/soulshale-tablist
+```
+
+</details>
+
+<details>
+<summary>Build it yourself</summary>
 
 ```sh
 cargo build --locked --release
@@ -103,6 +107,8 @@ The toolchain is pinned in `rust-toolchain.toml`; the plugin SDK `soulshale-plug
 a commit of [Soulshale](https://github.com/hthoene/soulshale) in `Cargo.toml`. Put `plugin.toml`
 and the library from `target/release/` (`libsoulshale_tablist.so`, `soulshale_tablist.dll` or
 `libsoulshale_tablist.dylib`) into `plugins/soulshale-tablist/` of the server folder.
+
+</details>
 
 ## License
 
