@@ -4,6 +4,7 @@ format = 1
 name = "Soulshale Tablist"
 description = "Shows live RAM, CPU and tick time in the player list."
 authors = ["Soulshale"]
+image = "assets/icon.png"
 category = "utilities"
 website = "https://docs.soulshale.org/guides/tab-list-numbers"
 support = "https://discord.soulshale.org"
