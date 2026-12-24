@@ -37,9 +37,9 @@ impl Settings {
     fn read(config: Config) -> Settings {
         let interval_seconds = match config.int("interval") {
             Ok(v) if (5..=3600).contains(&v) => v.unsigned_abs(),
-            Ok(v) => {
+            Ok(_) => {
                 soulshale_plugin::warn!(
-                    "interval = {v} is not within 5 to 3600, using {DEFAULT_INTERVAL_SECONDS}"
+                    "interval is not within 5 to 3600, using {DEFAULT_INTERVAL_SECONDS}"
                 );
                 DEFAULT_INTERVAL_SECONDS
             }
