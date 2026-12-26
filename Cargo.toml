@@ -14,7 +14,10 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "1f4a9efc40c153bf6ff74182fded982e12a1d900" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", rev = "94404bcf4ba84fd554df71f837e9e504718a1742" }
+
+[dev-dependencies]
+soulshale-plugin-host = { git = "https://github.com/hthoene/soulshale", rev = "94404bcf4ba84fd554df71f837e9e504718a1742" }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
