@@ -5,6 +5,8 @@
 //! clients see (the tab-list header and footer), so it changes nothing a session replay
 //! compares. Between updates it does nothing: no work per tick.
 
+mod options;
+mod tools;
 mod usage;
 
 use std::fmt::Write as _;
@@ -12,14 +14,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::scheduler::{self, TaskId};
-use soulshale_plugin::{Concurrent, ConcurrentPlugin, Config};
+use soulshale_plugin::{Concurrent, ConcurrentPlugin};
 
+use crate::options::Options;
 use crate::usage::{Sample, Source};
 
 /// Ticks per second at the normal tick rate: the timer counts ticks.
 const TICKS_PER_SECOND: u64 = 20;
 /// Seconds between updates without `interval`: short enough that the numbers follow load changes.
-const DEFAULT_INTERVAL_SECONDS: u64 = 10;
+const DEFAULT_INTERVAL_SECONDS: i64 = 10;
+/// The longest header a tool may set, in letters.
+const MAX_HEADER: usize = 1000;
 /// Seconds from the start to the first update: the CPU needs a span to measure.
 const FIRST_UPDATE_SECONDS: u64 = 5;
 
@@ -34,23 +39,15 @@ struct Settings {
 }
 
 impl Settings {
-    fn read(config: Config) -> Settings {
-        let interval_seconds = match config.int("interval") {
-            Ok(v) if (5..=3600).contains(&v) => v.unsigned_abs(),
-            Ok(_) => {
-                soulshale_plugin::warn!(
-                    "interval is not within 5 to 3600, using {DEFAULT_INTERVAL_SECONDS}"
-                );
-                DEFAULT_INTERVAL_SECONDS
-            }
-            Err(_) => DEFAULT_INTERVAL_SECONDS,
-        };
-        let header = config.string_or("header", "");
+    fn read(options: &mut Options) -> Settings {
+        let header = options.text("header", MAX_HEADER);
         Settings {
-            interval_seconds,
-            ram: config.bool_or("ram", true),
-            cpu: config.bool_or("cpu", true),
-            mspt: config.bool_or("mspt", false),
+            interval_seconds: options
+                .whole("interval", (5, 3600), DEFAULT_INTERVAL_SECONDS)
+                .unsigned_abs(),
+            ram: options.switch("ram", true),
+            cpu: options.switch("cpu", true),
+            mspt: options.switch("mspt", false),
             header: if header.is_empty() {
                 Text::plain("")
             } else {
@@ -60,7 +57,18 @@ impl Settings {
     }
 }
 
-/// What the timer and the join handler share.
+/// The numbers of an update: the configured ones that can be read here.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Numbers {
+    /// Memory in use and its limit, in bytes.
+    ram: Option<(u64, Option<u64>)>,
+    /// Cores in use and those the server may use.
+    cpu: Option<(f64, f64)>,
+    /// Milliseconds per tick.
+    mspt: Option<f64>,
+}
+
+/// What the timer, the join handler and the tools share.
 #[derive(Debug)]
 struct Shared {
     settings: Settings,
@@ -74,6 +82,8 @@ struct State {
     last: Option<Sample>,
     /// The footer of the last update; `None` before the first.
     footer: Option<Text>,
+    /// The numbers in it.
+    numbers: Numbers,
     task: Option<TaskId>,
 }
 
@@ -94,7 +104,8 @@ impl Shared {
             if sample.is_some() {
                 state.last = sample;
             }
-            let footer = self.footer(cpu);
+            state.numbers = self.numbers(cpu);
+            let footer = state.numbers.footer();
             state.footer.clone_from(&footer);
             footer
         };
@@ -107,28 +118,37 @@ impl Shared {
         Ok(())
     }
 
-    /// The footer: the configured numbers that can be read here, `None` without any.
-    fn footer(&self, cpu: Option<f64>) -> Option<Text> {
+    fn numbers(&self, cpu: Option<f64>) -> Numbers {
+        let settings = &self.settings;
+        let ram = settings.ram.then(|| self.source.memory()).flatten();
+        let cpu = cpu
+            .filter(|_| settings.cpu)
+            .map(|cpu| (cpu, self.source.cores()));
+        // Without RAM and CPU (not Linux) the tick time stands in, so the footer is not empty.
+        let mspt = (settings.mspt || (ram.is_none() && cpu.is_none()))
+            .then(|| soulshale_plugin::server::stats().ok())
+            .flatten()
+            .map(|stats| stats.mspt);
+        Numbers { ram, cpu, mspt }
+    }
+}
+
+impl Numbers {
+    /// The footer that shows them, `None` without any.
+    fn footer(&self) -> Option<Text> {
         let mut parts = Vec::new();
-        if self.settings.ram
-            && let Some((used, limit)) = self.source.memory()
-        {
+        if let Some((used, limit)) = self.ram {
             let mut ram = format!("{}", used >> 20);
             if let Some(limit) = limit {
                 let _ = write!(ram, " / {}", limit >> 20);
             }
             parts.push(("RAM", ram + " MiB"));
         }
-        if self.settings.cpu
-            && let Some(cpu) = cpu
-        {
-            parts.push(("CPU", format!("{cpu:.1} / {} cores", self.source.cores())));
+        if let Some((used, cores)) = self.cpu {
+            parts.push(("CPU", format!("{used:.1} / {cores} cores")));
         }
-        // Without RAM and CPU (not Linux) the tick time stands in, so the footer is not empty.
-        if (self.settings.mspt || parts.is_empty())
-            && let Ok(stats) = soulshale_plugin::server::stats()
-        {
-            parts.push(("MSPT", format!("{:.1}", stats.mspt)));
+        if let Some(mspt) = self.mspt {
+            parts.push(("MSPT", format!("{mspt:.1}")));
         }
         (!parts.is_empty()).then(|| Text::mini(&markup(&parts)))
     }
@@ -153,8 +173,9 @@ struct TabListPlugin {
 impl ConcurrentPlugin for TabListPlugin {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let config = load.config(include_str!("../config.toml"))?;
+        let mut options = Options::new(config);
         let shared = Arc::new(Shared {
-            settings: Settings::read(config),
+            settings: Settings::read(&mut options),
             source: Source::find(),
             state: Mutex::new(State::default()),
         });
@@ -165,6 +186,10 @@ impl ConcurrentPlugin for TabListPlugin {
             }
             Ok(())
         })?;
+        // An older server cannot offer them; the plugin works without.
+        if let Err(e) = tools::offer(load, options) {
+            soulshale_plugin::warn!("No functions for AI agents: {e}");
+        }
         Ok(TabListPlugin { shared })
     }
 
@@ -187,13 +212,15 @@ impl ConcurrentPlugin for TabListPlugin {
         if let Some(task) = state.task.take() {
             let _ = task.cancel();
         }
-        state.last = None;
-        state.footer = None;
+        *state = State::default();
         Ok(())
     }
 }
 
 soulshale_plugin::export_plugin!(concurrent TabListPlugin);
+
+#[cfg(test)]
+mod agent;
 
 #[cfg(test)]
 mod tests {

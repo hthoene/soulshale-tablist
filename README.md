@@ -74,6 +74,23 @@ need and restart the server.
 
 </details>
 
+## AI agents
+
+An AI agent can read and change the settings for you. You need a plugin that connects AI agents to your
+server; it finds these functions by itself:
+
+| Function | What | Kind |
+|---|---|---|
+| `get_numbers` | The numbers players see now | reads |
+| `get_settings` | The settings | reads |
+| `change_settings` | Changes settings | changes |
+
+Changed settings are written to `config.toml` with the limits of the table above and count after a
+restart.
+
+`change_settings` is locked for WebAssembly plugins until you allow it:
+`/wasm grant <plugin> plugins.call.soulshale-tablist:tools`. Native and Paper plugins can always call it.
+
 ## More
 
 - [Guide: server numbers in the player list](https://docs.soulshale.org/guides/tab-list-numbers)
