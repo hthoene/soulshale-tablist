@@ -6,6 +6,8 @@
 //! compares. Between updates it does nothing: no work per tick.
 
 mod options;
+mod pages;
+mod panel;
 mod tools;
 mod usage;
 
@@ -27,6 +29,9 @@ const DEFAULT_INTERVAL_SECONDS: i64 = 10;
 const MAX_HEADER: usize = 1000;
 /// Seconds from the start to the first update: the CPU needs a span to measure.
 const FIRST_UPDATE_SECONDS: u64 = 5;
+
+/// The `config.toml` of the first start.
+const DEFAULTS: &str = include_str!("../config.toml");
 
 /// What the footer shows, from `config.toml`.
 #[derive(Clone, Debug)]
@@ -172,8 +177,8 @@ struct TabListPlugin {
 
 impl ConcurrentPlugin for TabListPlugin {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
-        let config = load.config(include_str!("../config.toml"))?;
-        let mut options = Options::new(config);
+        let config = load.config(DEFAULTS)?;
+        let mut options = Options::new(config, DEFAULTS);
         let shared = Arc::new(Shared {
             settings: Settings::read(&mut options),
             source: Source::find(),
@@ -186,7 +191,11 @@ impl ConcurrentPlugin for TabListPlugin {
             }
             Ok(())
         })?;
+        let options = Arc::new(options);
         // An older server cannot offer them; the plugin works without.
+        if let Err(e) = panel::offer(load, &options, &pages::PAGE) {
+            soulshale_plugin::warn!("No page for panels: {e}");
+        }
         if let Err(e) = tools::offer(load, options) {
             soulshale_plugin::warn!("No functions for AI agents: {e}");
         }
